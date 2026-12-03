@@ -302,6 +302,7 @@ namespace CalculatorApp
 
                     if (s_fHonorShortcuts.ContainsKey(viewId))
                     {
+                        s_inputState[viewId].HonorWhenEnabled = allow;
                         if (s_fDisableShortcuts.ContainsKey(viewId))
                         {
                             if (s_fDisableShortcuts[viewId])
@@ -318,20 +319,28 @@ namespace CalculatorApp
 
             public static void DisableShortcuts(bool disable)
             {
-                //deferredEnableShortcut is being used to prevent the mode change from happening before the user input has processed 
-                if (s_keyHandlerCount > 0 && !disable)
-                {
-                    s_deferredEnableShortcut = true;
-                }
-                else
+                lock (s_keyboardShortcutMapLockMutex)
                 {
                     int viewId = Utilities.GetWindowId();
-                    if (s_fDisableShortcuts.ContainsKey(viewId))
+                    var inputState = s_inputState[viewId];
+
+                    // Finish the current key sequence before enabling a new mode's shortcuts.
+                    // Reconcile against Windows because repeat/text input may have unpaired events.
+                    inputState.EnablePending = !disable && inputState.HasPressedKeys(IsKeyDown);
+                    if (inputState.EnablePending)
                     {
-                        s_fDisableShortcuts[viewId] = disable;
+                        inputState.HonorWhenEnabled = true;
+                        return;
                     }
+
+                    s_fDisableShortcuts[viewId] = disable;
                     HonorShortcuts(!disable);
                 }
+            }
+
+            private static bool IsKeyDown(int key)
+            {
+                return (Window.Current.CoreWindow.GetKeyState((Windows.System.VirtualKey)key) & CoreVirtualKeyStates.Down) != 0;
             }
 
             public static void UpdateDropDownState(bool isOpen)
@@ -387,6 +396,7 @@ namespace CalculatorApp
                     s_keepIgnoringEscape[appViewId] = false;
                     s_fHonorShortcuts[appViewId] = true;
                     s_fDisableShortcuts[appViewId] = false;
+                    s_inputState[appViewId] = new ShortcutKeyState();
                 }
             }
 
@@ -408,6 +418,7 @@ namespace CalculatorApp
                     s_keepIgnoringEscape.Remove(viewId);
                     s_fHonorShortcuts.Remove(viewId);
                     s_fDisableShortcuts.Remove(viewId);
+                    s_inputState.Remove(viewId);
                 }
             }
 
@@ -637,7 +648,11 @@ namespace CalculatorApp
 
             private static void OnKeyDownHandler(CoreWindow sender, KeyEventArgs args)
             {
-                s_keyHandlerCount++;
+                int viewId = Utilities.GetWindowId();
+                lock (s_keyboardShortcutMapLockMutex)
+                {
+                    s_inputState[viewId].KeyDown((int)args.VirtualKey);
+                }
                 
                 if (args.Handled)
                 {
@@ -645,7 +660,6 @@ namespace CalculatorApp
                 }
 
                 var key = args.VirtualKey;
-                int viewId = Utilities.GetWindowId();
 
                 bool isControlKeyPressed = (Window.Current.CoreWindow.GetKeyState(Windows.System.VirtualKey.Control) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
                 bool isShiftKeyPressed = (Window.Current.CoreWindow.GetKeyState(Windows.System.VirtualKey.Shift) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
@@ -710,12 +724,18 @@ namespace CalculatorApp
 
             private static void OnKeyUpHandler(CoreWindow sender, KeyEventArgs args)
             {
-                s_keyHandlerCount--;
-                if (s_keyHandlerCount == 0 && s_deferredEnableShortcut)
+                lock (s_keyboardShortcutMapLockMutex)
                 {
-                    DisableShortcuts(false);
-                    s_deferredEnableShortcut = false;
-                }             
+                    int viewId = Utilities.GetWindowId();
+                    var inputState = s_inputState[viewId];
+                    inputState.KeyUp((int)args.VirtualKey);
+                    if (inputState.EnablePending && !inputState.HasPressedKeys(IsKeyDown))
+                    {
+                        inputState.EnablePending = false;
+                        s_fDisableShortcuts[viewId] = false;
+                        HonorShortcuts(inputState.HonorWhenEnabled);
+                    }
+                }
             }
             
             private static void OnAcceleratorKeyActivated(CoreDispatcher dispatcher, AcceleratorKeyEventArgs args)
@@ -836,8 +856,7 @@ namespace CalculatorApp
             //private static Concurrency.reader_writer_lock s_keyboardShortcutMapLock;
             private static readonly object s_keyboardShortcutMapLockMutex = new object();
 
-            private static int s_keyHandlerCount = 0;
-            private static bool s_deferredEnableShortcut = false;
+            private static readonly SortedDictionary<int, ShortcutKeyState> s_inputState = new SortedDictionary<int, ShortcutKeyState>();
         }
     }
 }

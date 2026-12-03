@@ -121,6 +121,7 @@
     </Compile>
     <Compile Include="Common\AppLifecycleLogger.cs" />
     <Compile Include="Common\KeyboardShortcutManager.cs" />
+    <Compile Include="Common\ShortcutKeyState.cs" />
     <Compile Include="Common\LaunchArguments.cs" />
     <Compile Include="Controls\CalculationResult.cs" />
     <Compile Include="Controls\CalculationResultAutomationPeer.cs" />
