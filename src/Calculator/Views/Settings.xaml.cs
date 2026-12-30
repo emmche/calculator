@@ -20,7 +20,7 @@ namespace CalculatorApp
 {
     public sealed partial class Settings : UserControl
     {
-        private const string BUILD_YEAR = "2026";
+        private const string BUILD_YEAR = "2027";
 
         public event Windows.UI.Xaml.RoutedEventHandler BackButtonClick;
 
